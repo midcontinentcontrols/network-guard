@@ -1,0 +1,16 @@
+{
+  "description": "network-guard: check Bash network commands against the domain allowlists, credential and TLS rules",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/check_network.py\""
+          }
+        ]
+      }
+    ]
+  }
+}

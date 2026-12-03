@@ -1,0 +1,12 @@
+{
+  "name": "network-guard-marketplace",
+  "owner": { "name": "Mid Continent Controls" },
+  "description": "Claude Code plugins for safe network use on endpoint-monitored machines",
+  "plugins": [
+    {
+      "name": "network-guard",
+      "source": "./plugins/network-guard",
+      "description": "Network requests reach only approved domains, keep credentials off the command line and verify TLS"
+    }
+  ]
+}

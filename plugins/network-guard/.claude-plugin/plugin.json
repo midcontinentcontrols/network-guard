@@ -1,0 +1,4 @@
+{
+  "name": "network-guard",
+  "description": "Network requests reach only approved domains, keep credentials off the command line and verify TLS: a skill for how, a PreToolUse hook that enforces it"
+}

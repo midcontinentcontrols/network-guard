@@ -1,0 +1,73 @@
+# network-guard
+
+A Claude Code plugin for machines watched by endpoint security. It makes Claude's network
+requests look the way a careful developer would type them by hand:
+
+- **Approved domains only.** Requests go only to hosts on the team list or your own list. Anything else is refused
+  until you approve it.
+- **Credentials stay off the command line.** A token expanded into curl's arguments (`-H "Authorization: Bearer
+  $(cat token)"`) shows in the process list and in the security sensor's logs. Pass headers from a file
+  (`curl -H @file`) instead.
+- **TLS is verified.** Use `--cacert` and `--resolve` instead of `-k`.
+- **Upstream code is read, not downloaded with curl.** Use WebFetch for a single file, or a pinned shallow
+  `git clone` for several.
+
+It has two parts:
+
+| Part | What it does |
+| --- | --- |
+| `skills/network-requests` | Tells Claude how to shape requests. Shows up as `network-guard:network-requests`. |
+| `hooks/check_network.py` | A PreToolUse hook on Bash. It refuses curl, wget, httpie, xh and `openssl s_client` commands that break the rules above. When it can't tell the host from the command (for example, the host is in a variable), it asks you instead. |
+
+## Try it
+
+Load it for one session without installing:
+
+```bash
+claude --plugin-dir /path/to/network-guard/plugins/network-guard
+```
+
+## Install
+
+```bash
+claude plugin marketplace add /path/to/network-guard        # or <github-org>/network-guard once pushed
+claude plugin install network-guard@network-guard-marketplace
+```
+
+To remove it: `claude plugin uninstall network-guard@network-guard-marketplace`.
+
+## Allowlists
+
+There is one host per line, and `#` starts a comment. `*.example.com` matches any subdomain of example.com, but not
+example.com itself.
+
+- `plugins/network-guard/allowed-domains.txt` is the team's list. Change it by pull request.
+- `~/.claude/allowed-domains.txt` is your own list. When Claude hits an unlisted host, it asks you, and adds the host
+  only after you approve.
+
+## Limits
+
+The hook reads the command text before it runs. It catches literal URLs, inline credentials and `-k`. It does not
+see hosts that are built inside a script, or requests made from Python (`requests`, `urllib`) or other languages.
+The skill covers those by instruction only. Treat the hook as a guardrail, not a sandbox.
+
+## Rolling it out to everyone
+
+Installing per person is opt-in, and anyone can turn it off. To make it mandatory, an admin sets these keys in
+Claude Code's managed settings:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "network-guard-marketplace": { "source": { "source": "github", "repo": "<github-org>/network-guard" } }
+  },
+  "enabledPlugins": { "network-guard@network-guard-marketplace": true }
+}
+```
+
+## Tests
+
+```bash
+python3 -m unittest discover -s plugins/network-guard/tests
+claude plugin validate .
+```

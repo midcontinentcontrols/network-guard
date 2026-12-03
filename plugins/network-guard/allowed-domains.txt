@@ -1,0 +1,5 @@
+# Team domain allowlist for network-guard: one host per line, *.example.com for any subdomain.
+# Change by pull request. Personal additions go in ~/.claude/allowed-domains.txt.
+localhost
+127.0.0.1
+::1
