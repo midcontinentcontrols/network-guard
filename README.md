@@ -48,13 +48,17 @@ example.com itself.
 
 ## Limits
 
-The hook reads the command text before it runs. It catches literal URLs, inline credentials, `-k`, and TLS turned
-off in inline Python or Node code. It also checks the scripts a command hands to a shell (`bash -c '...'`, `eval`,
+The hook reads the command text before it runs. It catches literal URLs, inline credentials and `-k`. In inline
+Python or Node code (`python -c`, `node -e`, `python3 - <<EOF`) that makes requests, it checks URL hosts against the
+allowlists, refuses a credential written into the code, and refuses TLS turned off. Code with no literal URL in it,
+such as a socket call, passes. It also checks the scripts a command hands to a shell (`bash -c '...'`, `eval`,
 `bash <<EOF`), up to three shells deep. Other heredoc bodies, such as a commit message, are data and are not checked
 as commands. It does not read script files: a `python3 fetch.py` that sets `verify=False`,
-puts a token in a URL or calls an unlisted host gets through. This is an accepted limit. The hook also does not
-check hosts or credentials in requests made from Python (`requests`, `urllib`) or other languages. The skill covers
-these by instruction only. Treat the hook as a guardrail, not a sandbox.
+puts a token in a URL or calls an unlisted host gets through. This is an accepted limit. Nor does it check other
+tools that reach the network, such as git, pip and npm. The skill covers these by instruction only. Treat the hook as a guardrail, not a sandbox.
+
+If the hook itself fails (it can't start, exits non-zero or times out), the command is blocked rather than run:
+`hooks.json` sets `"onFailure": "block"`, which needs Claude Code v2.1.295 or later.
 
 ## Rolling it out to everyone
 

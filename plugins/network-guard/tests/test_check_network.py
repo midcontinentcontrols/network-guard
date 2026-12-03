@@ -118,6 +118,78 @@ class Decide(unittest.TestCase):
         # Known limit: the hook reads only the command text.
         self.assertEqual(self.decision("python3 /s/tls_off.py"), "allow")
 
+    # Inline Python/Node code: hosts and credentials
+    def test_python_c_unlisted_host(self):
+        result = cn.decide("python3 -c \"import requests; requests.get('https://unlisted.example.net/')\"")
+        self.assertEqual(result[0], "deny")
+        self.assertIn("unlisted.example.net", result[1])
+
+    def test_python_c_listed_host_is_fine(self):
+        self.assertEqual(self.decision(
+            "python3 -c \"import requests; print(requests.get('https://api.lab.example.com/', "
+            "verify='/s/root.crt').status_code)\""), "allow")
+
+    def test_bundled_c_flag_and_venv_python(self):
+        self.assertEqual(self.decision(
+            "uv run .venv/bin/python -Ic \"import urllib.request as u; u.urlopen('https://unlisted.example.net/')\""),
+            "deny")
+
+    def test_node_fetch_unlisted_host(self):
+        self.assertEqual(self.decision("node -e \"fetch('https://unlisted.example.net/').then(r => r.text())\""),
+                         "deny")
+
+    def test_python_heredoc_unlisted_host(self):
+        self.assertEqual(self.decision(
+            "python3 - <<'EOF'\nimport requests\nrequests.get('https://unlisted.example.net/')\nEOF"), "deny")
+
+    def test_python_literal_bearer(self):
+        result = cn.decide("python3 -c \"import requests; requests.get('https://localhost/', "
+                           "headers={'Authorization': 'Bearer abc123'})\"")
+        self.assertEqual(result[0], "deny")
+        self.assertIn("literal credential", result[1])
+
+    def test_python_basic_auth_tuple(self):
+        self.assertEqual(self.decision(
+            "python3 -c \"import requests; requests.get('http://localhost/', auth=('admin', 'hunter2'))\""), "deny")
+
+    def test_python_shell_expanded_token(self):
+        result = cn.decide("python3 -c \"import requests; requests.get('https://localhost/', "
+                           "headers={'Authorization': 'Bearer $(cat /s/api.token)'})\"")
+        self.assertEqual(result[0], "deny")
+        self.assertIn("expands", result[1])
+
+    def test_python_token_in_url(self):
+        self.assertEqual(self.decision(
+            "python3 -c \"import requests; requests.get('https://localhost/api?access_token=abc')\""), "deny")
+
+    def test_python_reading_the_token_file_is_fine(self):
+        self.assertEqual(self.decision(
+            "python3 -c \"import requests; requests.get('https://localhost/', "
+            "headers={'Authorization': 'Bearer ' + open('/s/api.token').read().strip()})\""), "allow")
+
+    def test_python_without_network_is_fine(self):
+        self.assertEqual(self.decision(
+            "python3 -c \"from urllib.parse import urlparse; print(urlparse('https://github.com/x').netloc)\""),
+            "allow")
+        self.assertEqual(self.decision("python3 -c \"import json; print(json.dumps({'url': 'https://github.com/'}))\""),
+                         "allow")
+        self.assertEqual(self.decision(
+            "python3 -c \"from urllib import parse, request; request.urlopen('https://unlisted.example.net/')\""),
+            "deny")
+
+    def test_python_url_built_at_run_time_asks(self):
+        self.assertEqual(self.decision("python3 -c \"import requests; requests.get(f'https://{h}/')\""), "ask")
+
+    def test_python_network_code_without_url_is_fine(self):
+        self.assertEqual(self.decision("python3 -c \"import socket; print(socket.gethostname())\""), "allow")
+
+    def test_grep_and_python_in_one_command(self):
+        # The code check reads only the code a command runs, not the whole command text.
+        self.assertEqual(self.decision('grep -rn "verify=False" src/ && python3 -c "print(1)"'), "allow")
+
+    def test_password_in_url(self):
+        self.assertEqual(self.decision("curl https://admin:hunter2@localhost/"), "deny")
+
     # Scripts handed to a shell
     def test_bash_c_insecure(self):
         result = cn.decide("bash -c 'curl -k https://localhost/'")
