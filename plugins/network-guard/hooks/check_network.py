@@ -3,7 +3,8 @@
 command line, and verify TLS.
 
 Reads the hook JSON on stdin and prints a permission decision as JSON on stdout:
-- deny: a credential on the command line, TLS verification off, or a host on no allowlist
+- deny: a credential on the command line, TLS verification off (a network tool's flag, an env var, or inline
+  Python/Node code), or a host on no allowlist
 - ask:  a network command whose host can't be read from the command text (a variable, a bare host)
 - nothing (allow): every other command
 
@@ -48,6 +49,15 @@ ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 SHELL_KEYWORDS = {"do", "then", "else", "elif", "!", "{", "}", "if", "while", "until", "time"}
 WRAPPERS = {"sudo", "env", "timeout", "nice", "nohup", "stdbuf", "command", "exec", "xargs", "builtin"}
 WRAPPER_ARG = re.compile(r"\d+(?:\.\d+)?[smhd]?")
+# TLS turned off outside the network tools: an env var set for a command or exported, or inline Python/Node code.
+TLS_OFF_ENV = re.compile(r"(?:NODE_TLS_REJECT_UNAUTHORIZED|PYTHONHTTPSVERIFY)=0")
+EXPORTERS = {"export", "declare", "typeset", "local", "readonly"}
+CODE_TOOL = re.compile(r"python[0-9.]*|node(?:js)?")
+TLS_OFF_CODE = re.compile(r"\bverify\s*=\s*False\b|\bCERT_NONE\b|_create_unverified_context|"
+                          r"\bcheck_hostname\s*=\s*False\b|\brejectUnauthorized\s*:\s*false\b")
+FIX_TLS = ("Verify the certificate instead: --cacert <root.crt> for a private CA, --resolve host:port:addr to pin an "
+           "address; in code, verify='<root.crt>' (Python requests) or NODE_EXTRA_CA_CERTS=<root.crt> (Node). "
+           "See the network-requests skill.")
 
 
 def load_list(path: Path) -> list[str]:
@@ -116,7 +126,28 @@ def insecure_tls(tool: str, segment: str) -> bool:
     return tool in ("http", "https", "httpie", "xh") and any(t in ("--verify=no", "--verify=false") for t in toks)
 
 
+def tls_off_elsewhere(command: str) -> str | None:
+    """What turns TLS off outside the network tools, if anything: an env var assigned before a command or exported,
+    or inline Python/Node code (`-c`, `-e`, a heredoc) that disables verification. The code is matched against the
+    whole command, since SEGMENT_SPLIT cuts inline code apart at its `;` and `(`. A script file is not read."""
+    runs_code = False
+    for segment in SEGMENT_SPLIT.split(command):
+        toks = words(segment)
+        name, args = command_word(toks)
+        settings = toks[:len(toks) - len(args)] + (args if name in EXPORTERS else [])
+        if any(TLS_OFF_ENV.fullmatch(t) for t in settings):
+            return "an environment variable turns TLS verification off"
+        runs_code = runs_code or bool(CODE_TOOL.fullmatch(name))
+    if runs_code and TLS_OFF_CODE.search(command):
+        return "inline code turns TLS verification off"
+    return None
+
+
 def decide(command: str) -> tuple[str, str] | None:
+    tls_off = tls_off_elsewhere(command)
+    if tls_off:
+        return "deny", f"network-guard: {tls_off}. {FIX_TLS}"
+
     segments = network_segments(command)
     if not segments:
         return None
@@ -127,10 +158,7 @@ def decide(command: str) -> tuple[str, str] | None:
 
     for tool, segment in segments:
         if insecure_tls(tool, segment):
-            return "deny", (
-                "network-guard: TLS verification is off. Verify the certificate instead: --cacert <root.crt> for a "
-                "private CA, --resolve host:port:addr to pin an address. See the network-requests skill."
-            )
+            return "deny", f"network-guard: TLS verification is off. {FIX_TLS}"
 
     hosts = set(URL_HOST.findall(command)) | set(OPENSSL_CONNECT.findall(command))
     hosts = {h for h in hosts if h}

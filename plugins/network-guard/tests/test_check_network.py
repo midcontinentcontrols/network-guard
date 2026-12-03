@@ -82,6 +82,42 @@ class Decide(unittest.TestCase):
     def test_wget_no_check_certificate(self):
         self.assertEqual(self.decision("wget --no-check-certificate https://localhost/x"), "deny")
 
+    # TLS off outside the network tools
+    def test_python_inline_verify_false(self):
+        result = cn.decide("python3 -c \"import requests; requests.get('https://localhost:9/', verify=False)\"")
+        self.assertEqual(result[0], "deny")
+        self.assertIn("inline code", result[1])
+
+    def test_python_heredoc_unverified_context(self):
+        self.assertEqual(self.decision(
+            "python3 - <<'EOF'\nimport ssl, urllib.request\n"
+            "urllib.request.urlopen('https://localhost/', context=ssl._create_unverified_context())\nEOF"), "deny")
+
+    def test_node_inline_reject_unauthorized(self):
+        self.assertEqual(self.decision(
+            "node -e \"require('https').get({host: 'localhost', rejectUnauthorized: false})\""), "deny")
+
+    def test_node_env_prefix(self):
+        result = cn.decide("NODE_TLS_REJECT_UNAUTHORIZED=0 node -e \"fetch('https://localhost:9/')\"")
+        self.assertEqual(result[0], "deny")
+        self.assertIn("environment variable", result[1])
+
+    def test_env_wrapper_and_export(self):
+        self.assertEqual(self.decision("env NODE_TLS_REJECT_UNAUTHORIZED=0 npm test"), "deny")
+        self.assertEqual(self.decision("export PYTHONHTTPSVERIFY=0; python3 fetch.py"), "deny")
+
+    def test_tls_strings_searched_not_set(self):
+        self.assertEqual(self.decision('grep -rn "verify=False" src/'), "allow")
+        self.assertEqual(self.decision("grep -rn NODE_TLS_REJECT_UNAUTHORIZED=0 ."), "allow")
+
+    def test_python_verifying_with_ca_is_fine(self):
+        self.assertEqual(self.decision(
+            "python3 -c \"import requests; requests.get('https://localhost/', verify='/s/root.crt')\""), "allow")
+
+    def test_script_file_is_not_read(self):
+        # Known limit: the hook reads only the command text.
+        self.assertEqual(self.decision("python3 /s/tls_off.py"), "allow")
+
     def test_netrc_file_is_fine(self):
         self.assertEqual(self.decision("curl --netrc-file /s/netrc https://localhost/"), "allow")
 

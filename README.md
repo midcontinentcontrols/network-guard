@@ -8,7 +8,8 @@ requests look the way a careful developer would type them by hand:
 - **Credentials stay off the command line.** A token expanded into curl's arguments (`-H "Authorization: Bearer
   $(cat token)"`) shows in the process list and in the security sensor's logs. Pass headers from a file
   (`curl -H @file`) instead.
-- **TLS is verified.** Use `--cacert` and `--resolve` instead of `-k`.
+- **TLS is verified.** Use `--cacert` and `--resolve` instead of `-k`. This also refuses `verify=False` and the like
+  in inline Python or Node code, and `NODE_TLS_REJECT_UNAUTHORIZED=0` or `PYTHONHTTPSVERIFY=0` in the environment.
 - **Upstream code is read, not downloaded with curl.** Use WebFetch for a single file, or a pinned shallow
   `git clone` for several.
 
@@ -47,9 +48,11 @@ example.com itself.
 
 ## Limits
 
-The hook reads the command text before it runs. It catches literal URLs, inline credentials and `-k`. It does not
-see hosts that are built inside a script, or requests made from Python (`requests`, `urllib`) or other languages.
-The skill covers those by instruction only. Treat the hook as a guardrail, not a sandbox.
+The hook reads the command text before it runs. It catches literal URLs, inline credentials, `-k`, and TLS turned
+off in inline Python or Node code. It does not read script files: a `python3 fetch.py` that sets `verify=False`,
+puts a token in a URL or calls an unlisted host gets through. This is an accepted limit. The hook also does not
+check hosts or credentials in requests made from Python (`requests`, `urllib`) or other languages. The skill covers
+these by instruction only. Treat the hook as a guardrail, not a sandbox.
 
 ## Rolling it out to everyone
 
