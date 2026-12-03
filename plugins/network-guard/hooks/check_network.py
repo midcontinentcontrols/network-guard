@@ -52,6 +52,11 @@ WRAPPER_ARG = re.compile(r"\d+(?:\.\d+)?[smhd]?")
 # TLS turned off outside the network tools: an env var set for a command or exported, or inline Python/Node code.
 TLS_OFF_ENV = re.compile(r"(?:NODE_TLS_REJECT_UNAUTHORIZED|PYTHONHTTPSVERIFY)=0")
 EXPORTERS = {"export", "declare", "typeset", "local", "readonly"}
+# Scripts handed to a shell are checked as commands of their own, this many levels deep.
+SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
+MAX_DEPTH = 3
+HEREDOC = re.compile(r"(?P<opener>(?<!<)<<(?!<)-?[ \t]*(['\"]?)(?P<tag>[A-Za-z_][A-Za-z0-9_]*)\2[^\n]*\n)"
+                     r"(?P<body>.*?)^\t*(?P=tag)[ \t]*$", re.DOTALL | re.MULTILINE)
 CODE_TOOL = re.compile(r"python[0-9.]*|node(?:js)?")
 TLS_OFF_CODE = re.compile(r"\bverify\s*=\s*False\b|\bCERT_NONE\b|_create_unverified_context|"
                           r"\bcheck_hostname\s*=\s*False\b|\brejectUnauthorized\s*:\s*false\b")
@@ -126,12 +131,57 @@ def insecure_tls(tool: str, segment: str) -> bool:
     return tool in ("http", "https", "httpie", "xh") and any(t in ("--verify=no", "--verify=false") for t in toks)
 
 
-def tls_off_elsewhere(command: str) -> str | None:
+def shell_c_scripts(command: str) -> list[str]:
+    """The script strings a command hands to a shell: `bash -c '...'` (also `sh`, `-lc`, `-ec` and the like, behind
+    any wrapper) and `eval ...`. Read with a quote-aware tokenizer, since SEGMENT_SPLIT would cut them apart."""
+    lex = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lex.whitespace_split = True
+    lex.commenters = ""
+    try:
+        toks = list(lex)
+    except ValueError:
+        return []
+    scripts = []
+    for i, tok in enumerate(toks):
+        if tok == "eval":
+            rest = []
+            for t in toks[i + 1:]:
+                if t and set(t) <= set(";&|()"):
+                    break
+                rest.append(t)
+            scripts.append(" ".join(rest))
+        elif os.path.basename(tok) in SHELLS:
+            j, has_c = i + 1, False
+            while j < len(toks) and toks[j].startswith("-") and not toks[j].startswith("--"):
+                has_c = has_c or "c" in toks[j][1:]
+                j += 1
+            if has_c and j < len(toks):
+                scripts.append(toks[j])
+    return scripts
+
+
+def split_heredocs(command: str) -> tuple[str, list[str]]:
+    """The command with every heredoc body taken out, and the bodies fed to a shell (`bash <<EOF`), which are scripts.
+    Other bodies are data, such as a commit message or Python source: not commands to check line by line."""
+    scripts = []
+
+    def cut(m: re.Match[str]) -> str:
+        line_start = command.rfind("\n", 0, m.start()) + 1
+        name, _ = command_word(words(SEGMENT_SPLIT.split(command[line_start:m.start()])[-1]))
+        if name in SHELLS:
+            scripts.append(m.group("body"))
+        return m.group("opener")
+
+    return HEREDOC.sub(cut, command), scripts
+
+
+def tls_off_elsewhere(command: str, outer: str) -> str | None:
     """What turns TLS off outside the network tools, if anything: an env var assigned before a command or exported,
     or inline Python/Node code (`-c`, `-e`, a heredoc) that disables verification. The code is matched against the
-    whole command, since SEGMENT_SPLIT cuts inline code apart at its `;` and `(`. A script file is not read."""
+    whole command, since SEGMENT_SPLIT cuts inline code apart at its `;` and `(`; the env vars only in `outer`, the
+    command without its heredoc bodies. A script file is not read."""
     runs_code = False
-    for segment in SEGMENT_SPLIT.split(command):
+    for segment in SEGMENT_SPLIT.split(outer):
         toks = words(segment)
         name, args = command_word(toks)
         settings = toks[:len(toks) - len(args)] + (args if name in EXPORTERS else [])
@@ -143,11 +193,28 @@ def tls_off_elsewhere(command: str) -> str | None:
     return None
 
 
-def decide(command: str) -> tuple[str, str] | None:
-    tls_off = tls_off_elsewhere(command)
+def decide(command: str, depth: int = 0) -> tuple[str, str] | None:
+    """The decision for a command and every script it hands to a shell: the first deny, else the first ask."""
+    outer, scripts = split_heredocs(command)
+    scripts += shell_c_scripts(outer)
+    if scripts and depth >= MAX_DEPTH:
+        return "ask", "network-guard: shells nest too deep to check; review this command by hand."
+    results = [decide_one(command, outer)] + [decide(s, depth + 1) for s in scripts]
+    for decision in ("deny", "ask"):
+        for result in results:
+            if result and result[0] == decision:
+                return result
+    return None
+
+
+def decide_one(command: str, outer: str) -> tuple[str, str] | None:
+    """The decision for one command level, without the scripts it hands to a shell. `outer` is the command without
+    its heredoc bodies."""
+    tls_off = tls_off_elsewhere(command, outer)
     if tls_off:
         return "deny", f"network-guard: {tls_off}. {FIX_TLS}"
 
+    command = outer
     segments = network_segments(command)
     if not segments:
         return None

@@ -118,6 +118,58 @@ class Decide(unittest.TestCase):
         # Known limit: the hook reads only the command text.
         self.assertEqual(self.decision("python3 /s/tls_off.py"), "allow")
 
+    # Scripts handed to a shell
+    def test_bash_c_insecure(self):
+        result = cn.decide("bash -c 'curl -k https://localhost/'")
+        self.assertEqual(result[0], "deny")
+        self.assertIn("TLS", result[1])
+
+    def test_sh_c_unlisted_host(self):
+        self.assertEqual(self.decision('sh -c "curl https://unlisted.example.net/"'), "deny")
+
+    def test_bundled_c_flag_behind_wrapper(self):
+        self.assertEqual(self.decision("timeout 10 bash -lc 'cd /s && curl -u admin:pw http://localhost/'"), "deny")
+
+    def test_nested_shells(self):
+        self.assertEqual(self.decision("""bash -c "sh -c 'curl -k https://localhost/'" """), "deny")
+
+    def test_too_deep_asks(self):
+        self.assertEqual(self.decision("""sh -c "sh -c \\"sh -c 'sh -c ls'\\"" """), "ask")
+
+    def test_eval(self):
+        self.assertEqual(self.decision("""eval "curl -k https://localhost/" """), "deny")
+
+    def test_xargs_sh_c(self):
+        self.assertEqual(self.decision("""printf '%s\\n' a b | xargs -I{} sh -c 'curl -k https://localhost/{}'"""),
+                         "deny")
+
+    def test_bash_c_clean_request_is_fine(self):
+        self.assertEqual(self.decision("bash -c 'curl -sS --cacert /s/root.crt https://api.lab.example.com/'"),
+                         "allow")
+
+    def test_bash_c_without_network_is_fine(self):
+        self.assertEqual(self.decision("bash -c 'cd /s && make test'"), "allow")
+
+    def test_bash_running_a_script_file_is_not_read(self):
+        self.assertEqual(self.decision("bash scripts/fetch.sh"), "allow")
+
+    # Heredocs
+    def test_heredoc_to_shell_is_a_script(self):
+        self.assertEqual(self.decision("bash <<'EOF'\ncd /s\ncurl -k https://localhost/\nEOF"), "deny")
+
+    def test_heredoc_data_is_not_a_command(self):
+        # The commit message that tripped the env check: a body line starting with VAR=0.
+        self.assertEqual(self.decision(
+            "git commit -q -F - <<'EOF'\nfix: TLS checks\n\nNODE_TLS_REJECT_UNAUTHORIZED=0 and PYTHONHTTPSVERIFY=0 are "
+            "refused.\ncurl -k is too.\nEOF\ngit log --oneline"), "allow")
+
+    def test_python_heredoc_still_checked_for_tls(self):
+        self.assertEqual(self.decision(
+            "python3 - <<'EOF'\nimport requests\nrequests.get('https://localhost/', verify=False)\nEOF"), "deny")
+
+    def test_herestring_is_not_a_heredoc(self):
+        self.assertEqual(self.decision("grep -c x <<<abc; curl -k https://localhost/"), "deny")
+
     def test_netrc_file_is_fine(self):
         self.assertEqual(self.decision("curl --netrc-file /s/netrc https://localhost/"), "allow")
 

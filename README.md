@@ -49,7 +49,9 @@ example.com itself.
 ## Limits
 
 The hook reads the command text before it runs. It catches literal URLs, inline credentials, `-k`, and TLS turned
-off in inline Python or Node code. It does not read script files: a `python3 fetch.py` that sets `verify=False`,
+off in inline Python or Node code. It also checks the scripts a command hands to a shell (`bash -c '...'`, `eval`,
+`bash <<EOF`), up to three shells deep. Other heredoc bodies, such as a commit message, are data and are not checked
+as commands. It does not read script files: a `python3 fetch.py` that sets `verify=False`,
 puts a token in a URL or calls an unlisted host gets through. This is an accepted limit. The hook also does not
 check hosts or credentials in requests made from Python (`requests`, `urllib`) or other languages. The skill covers
 these by instruction only. Treat the hook as a guardrail, not a sandbox.
