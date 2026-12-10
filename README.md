@@ -20,6 +20,14 @@ It has two parts:
 | `skills/network-requests` | Tells Claude how to shape requests. Shows up as `network-guard:network-requests`. |
 | `hooks/check_network.py` | A PreToolUse hook on Bash. It refuses curl, wget, httpie, xh and `openssl s_client` commands that break the rules above. When it can't tell the host from the command (for example, the host is in a variable), it asks you instead. |
 
+## Requirements
+
+- Claude Code v2.1.295 or later (for `"onFailure": "block"`, below).
+- Python 3.7 or later, and bash. `hooks/run_check.sh` runs the hook with the first working Python 3 among
+  `python3`, `python` and `py`, so a python.org install works on Windows too, and the Microsoft Store's
+  `python3` stub is skipped. On Windows the hook runs under Git Bash, the same shell as Claude's Bash tool.
+- Without a Python 3, the hook fails and every Bash command is blocked, with a message saying why.
+
 ## Try it
 
 Load it for one session without installing:
@@ -31,7 +39,7 @@ claude --plugin-dir /path/to/network-guard/plugins/network-guard
 ## Install
 
 ```bash
-claude plugin marketplace add /path/to/network-guard        # or <github-org>/network-guard once pushed
+claude plugin marketplace add midcontinentcontrols/network-guard   # or /path/to/network-guard for a local checkout
 claude plugin install network-guard@network-guard-marketplace
 ```
 
@@ -57,8 +65,8 @@ as commands. It does not read script files: a `python3 fetch.py` that sets `veri
 puts a token in a URL or calls an unlisted host gets through. This is an accepted limit. Nor does it check other
 tools that reach the network, such as git, pip and npm. The skill covers these by instruction only. Treat the hook as a guardrail, not a sandbox.
 
-If the hook itself fails (it can't start, exits non-zero or times out), the command is blocked rather than run:
-`hooks.json` sets `"onFailure": "block"`, which needs Claude Code v2.1.295 or later.
+If the hook itself fails (it can't start, finds no Python 3, exits non-zero or times out), the command is blocked
+rather than run: `hooks.json` sets `"onFailure": "block"`, which needs Claude Code v2.1.295 or later.
 
 ## Rolling it out to everyone
 
@@ -68,7 +76,7 @@ Claude Code's managed settings:
 ```json
 {
   "extraKnownMarketplaces": {
-    "network-guard-marketplace": { "source": { "source": "github", "repo": "<github-org>/network-guard" } }
+    "network-guard-marketplace": { "source": { "source": "github", "repo": "midcontinentcontrols/network-guard" } }
   },
   "enabledPlugins": { "network-guard@network-guard-marketplace": true }
 }

@@ -7,7 +7,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I \"${CLAUDE_PLUGIN_ROOT}/hooks/check_network.py\"",
+            "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run_check.sh\"",
             "onFailure": "block"
           }
         ]

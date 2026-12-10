@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -283,6 +284,40 @@ class HookIO(unittest.TestCase):
         out = subprocess.run([sys.executable, "-I", str(HOOK)], input="not json",
                              capture_output=True, text=True, check=True).stdout
         self.assertEqual(json.loads(out)["hookSpecificOutput"]["permissionDecision"], "ask")
+
+
+class Launcher(unittest.TestCase):
+    """run_check.sh, the command hooks.json runs: it finds a Python 3 on PATH and runs the hook with it."""
+    LAUNCHER = HOOK.parent / "run_check.sh"
+
+    def run_launcher(self, path):
+        return subprocess.run([shutil.which("bash"), str(self.LAUNCHER)], env={"PATH": path},
+                              input=json.dumps({"tool_name": "Bash", "tool_input": {"command": "curl -k https://localhost/"}}),
+                              capture_output=True, text=True)
+
+    def fake_python(self, bindir, name, script):
+        exe = Path(bindir) / name
+        exe.write_text("#!/bin/bash\n" + script)
+        exe.chmod(0o755)
+
+    def test_runs_the_hook(self):
+        result = self.run_launcher(str(Path(sys.executable).parent) + ":/usr/bin:/bin")
+        self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_skips_a_python3_that_is_not_python(self):
+        # The Windows Store stub: on PATH as python3, fails when run. The launcher falls through to `python`.
+        with tempfile.TemporaryDirectory() as bindir:
+            self.fake_python(bindir, "python3", "exit 9009\n")
+            self.fake_python(bindir, "python", f'exec "{sys.executable}" "$@"\n')
+            result = self.run_launcher(bindir + ":/usr/bin:/bin")
+        self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_no_python_fails(self):
+        with tempfile.TemporaryDirectory() as bindir:
+            self.fake_python(bindir, "python3", "exit 9009\n")
+            result = self.run_launcher(bindir + ":/nonexistent")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no Python 3.7+ found", result.stderr)
 
 
 if __name__ == "__main__":
