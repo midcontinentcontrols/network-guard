@@ -13,12 +13,17 @@ requests look the way a careful developer would type them by hand:
 - **Upstream code is read, not downloaded with curl.** Use WebFetch for a single file, or a pinned shallow
   `git clone` for several.
 
-It has two parts:
+It also tells Claude how to write Bash commands that fit your permission allowlist, so you aren't asked to approve
+each one: Edit/Write rather than a sed or python script to change files, and literal commands rather than shell
+variables, brace expansion and loops.
+
+It has three parts:
 
 | Part | What it does |
 | --- | --- |
 | `skills/network-requests` | Tells Claude how to shape requests. Shows up as `network-guard:network-requests`. |
 | `hooks/check_network.py` | A PreToolUse hook on Bash. It refuses curl, wget, httpie, xh and `openssl s_client` commands that break the rules above. When it can't tell the host from the command (for example, the host is in a variable), it asks you instead. |
+| `context/bash-habits.md` | The Bash command habits. A SessionStart hook adds them to every session, as a CLAUDE.md would. |
 
 ## Requirements
 

@@ -1,6 +1,16 @@
 {
   "description": "network-guard: check Bash network commands against the domain allowlists, credential and TLS rules",
   "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat \"${CLAUDE_PLUGIN_ROOT}/context/bash-habits.md\""
+          }
+        ]
+      }
+    ],
     "PreToolUse": [
       {
         "matcher": "Bash",
