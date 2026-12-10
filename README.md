@@ -1,6 +1,6 @@
 # network-guard
 
-A Claude Code plugin for machines watched by endpoint security. It makes Claude's network
+A Claude Code plugin for machines watched by endpoint security software. It makes Claude's network
 requests look the way a careful developer would type them by hand:
 
 - **Approved domains only.** Requests go only to hosts on the team list or your own list. Anything else is refused

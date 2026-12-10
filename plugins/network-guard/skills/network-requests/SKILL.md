@@ -5,8 +5,8 @@ description: Shell network requests (curl, wget, python requests, openssl s_clie
 
 # Network requests
 
-Every command we run lands, command line and all, in the endpoint security sensor's telemetry,
-and in the user's approval prompt. Shape each request the way a careful developer would type it by hand: the request
+Every command we run lands, command line and all, in the endpoint security sensor's telemetry, and
+in the user's approval prompt. Shape each request the way a careful developer would type it by hand: the request
 is plain to read, credentials stay in files, and TLS is verified.
 
 ## Domains
